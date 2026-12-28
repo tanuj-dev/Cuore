@@ -61,6 +61,9 @@ import MealBuilder2 from '../screens/MealBuilder2';
 import Recipe from '../screens/Recipe';
 import Doctor from '../screens/Doctor';
 import Health from '../screens/Health';
+import LabsVitals from '../screens/LabsVitals';
+import LabsVitalsTrend from '../screens/LabsVitals/Trend';
+import AddLabsVitals from '../screens/LabsVitals/Add';
 import Search from '../screens/Search/search';
 import Notes from '../screens/Notes';
 import Notifications from '../screens/Notifications';
@@ -376,8 +379,15 @@ function TabScene({ children, route, navigation }) {
   // switched quickly (an interrupted transition left the screen invisible). Every run here
   // starts from 0 and always ends at fully visible, so a fast tap can't strand it.
   const appear = useRef(new Animated.Value(1)).current;
+  // Not on the first focus: while the app is still opening, the native fade sometimes never ran
+  // and left Home invisible at 0.
+  const opened = useRef(false);
   useEffect(() => {
     return navigation.addListener('focus', () => {
+      if (!opened.current) {
+        opened.current = true;
+        return;
+      }
       appear.stopAnimation();
       appear.setValue(0);
       Animated.timing(appear, {
@@ -506,7 +516,7 @@ function HomeDrawer() {
  * insets themselves. Every other screen still gets the white safe-area frame it was built for. */
 // 'Home' (drawer + tabs) handles its own insets: the tab bar takes the bottom one and
 // tabScreenLayout below takes the top one for each screen inside the tabs.
-const EDGE_TO_EDGE = new Set(['Login', 'OtpScreen', 'NewAccount', 'Home', 'Notifications']);
+const EDGE_TO_EDGE = new Set(['Login', 'OtpScreen', 'NewAccount', 'Home', 'Notifications', 'LabsVitals', 'LabsVitalsTrend', 'AddLabsVitals']);
 
 function rootScreenLayout({ children, route }) {
   if (EDGE_TO_EDGE.has(route.name)) return children;
@@ -561,6 +571,10 @@ export default function Navigator() {
         <Stack.Screen name="KnowledgeDetails" component={KnowledgeDetails} />
         <Stack.Screen name="Doctor" component={Doctor} />
         <Stack.Screen name="Health" component={Health} />
+        {/* On the root stack, so My Health opens them from whichever tab it is in. */}
+        <Stack.Screen name="LabsVitals" component={LabsVitals} />
+        <Stack.Screen name="LabsVitalsTrend" component={LabsVitalsTrend} />
+        <Stack.Screen name="AddLabsVitals" component={AddLabsVitals} />
         <Stack.Screen name="Notifications" component={Notifications} />
       </Stack.Navigator>
     </View>

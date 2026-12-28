@@ -1,4 +1,4 @@
-import { isVisitReminder, visitRemindersFrom } from '../visitReminders';
+import { isOverdue, isVisitReminder, vaccineCardText, visitRemindersFrom } from '../visitReminders';
 
 /**
  * Which pending doctor reminders get pinned to the top of Today.
@@ -87,5 +87,37 @@ describe('the pinned list', () => {
   it('survives a list that has not loaded', () => {
     expect(visitRemindersFrom(undefined)).toEqual([]);
     expect(visitRemindersFrom(null)).toEqual([]);
+  });
+});
+
+describe('when a card turns orange', () => {
+  const now = new Date(2026, 10, 20, 15, 0);
+
+  it('only after the suggested day has fully passed', () => {
+    expect(isOverdue(new Date(2026, 10, 21, 9, 0), now)).toBe(false);
+    expect(isOverdue(new Date(2026, 10, 20, 9, 0), now)).toBe(false);
+    expect(isOverdue(new Date(2026, 10, 19, 23, 0), now)).toBe(true);
+  });
+
+  it('a card with no date is never overdue', () => {
+    expect(isOverdue(null, now)).toBe(false);
+    expect(isOverdue('not a date', now)).toBe(false);
+  });
+});
+
+describe('vaccine card wording', () => {
+  const now = new Date('2026-11-20T06:00:00Z');
+  const card = { vaccine: 'ZA', dueDate: '2026-11-24T04:30:00Z', doctorId: { displayName: 'HG' }, forPatient: { name: 'YA' } };
+
+  it('names the vaccine, the person, the doctor and the date', () => {
+    expect(vaccineCardText(card, now)).toEqual({ title: 'ZA vaccine due for YA', meta: 'On 24 Nov 2026, with Dr. HG' });
+  });
+
+  it("leaves the name out for the account holder's own", () => {
+    expect(vaccineCardText({ ...card, forPatient: undefined }, now).title).toBe('ZA vaccine due');
+  });
+
+  it('says overdue once the date has passed', () => {
+    expect(vaccineCardText(card, new Date('2026-11-26T06:00:00Z')).meta).toBe('Overdue, was due on 24 Nov 2026, with Dr. HG');
   });
 });

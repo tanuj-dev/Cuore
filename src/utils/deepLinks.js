@@ -11,6 +11,7 @@ import { navigateFromNotification } from './notificationNavigation';
  *   cuore://consultation/<appointmentId>                     (custom scheme)
  *   cuore://app/consultation/<appointmentId>
  *   cuore://cuorecare/book
+ *   cuore://register?doctor=<code>                           (a doctor's QR, from the website)
  *
  * Deliberately NOT a React Navigation `linking` config: the targets live three navigators
  * deep (root stack → drawer 'Tabs' → bottom tab 'CuoreCare' → stack), the CuoreCare tab only
@@ -21,6 +22,18 @@ import { navigateFromNotification } from './notificationNavigation';
  */
 
 const HOSTS = ['cuore.health', 'www.cuore.health'];
+
+// A doctor code from ?doctor=, or null when it is missing or not code-shaped.
+function registerTarget(url) {
+  const raw = url.match(/[?&]doctor=([^&#]*)/i)?.[1];
+  let code = '';
+  try {
+    code = decodeURIComponent(raw || '').trim();
+  } catch (_e) {
+    return null;
+  }
+  return /^[A-Za-z0-9-]{2,20}$/.test(code) ? { screen: 'Register', data: { doctorCode: code } } : null;
+}
 
 // Turn a URL into { screen, data } for navigateFromNotification, or null if it is not ours.
 export function parseDeepLink(url) {
@@ -42,6 +55,7 @@ export function parseDeepLink(url) {
 
   if (scheme === 'https' || scheme === 'http') {
     if (!HOSTS.includes(host)) return null;
+    if (segments[0] === 'register') return registerTarget(url);
     if (segments[0] !== 'app') return null;
     segments = segments.slice(1);
   } else if (scheme === 'cuore') {
@@ -51,6 +65,7 @@ export function parseDeepLink(url) {
     return null;
   }
 
+  if (segments[0]?.toLowerCase() === 'register') return registerTarget(url);
   const [first, second] = segments.map(s => s.toLowerCase());
   if (first === 'consultation' && segments[1]) {
     return { screen: 'AppointmentDetails', data: { appointmentId: segments[1] } };
@@ -84,6 +99,24 @@ export function flushPendingDeepLink() {
   if (!navigationRef.current?.isReady?.()) return;
   const rootState = navigationRef.current.getRootState?.();
   const { onHome, hasTab } = cuoreCareTabMounted(rootState);
+
+  // A doctor's code: sign-up with the code filled in, or "Your Doctor" for somebody signed in.
+  if (pending.screen === 'Register') {
+    const route = rootState?.routes?.[rootState.index ?? 0]?.name;
+    const { doctorCode } = pending.data;
+    if (onHome) {
+      pending = null;
+      navigationRef.current.navigate('Home', {
+        screen: 'Tabs',
+        params: { screen: 'Profile', params: { screen: 'EditDoctor', params: { doctorCode }, initial: false } },
+      });
+    } else if (route === 'Login' || route === 'NewAccount') {
+      pending = null;
+      navigationRef.current.navigate('NewAccount', { doctorCode });
+    }
+    return;
+  }
+
   // Still on Splash / Login / OnBoarding: keep it parked; a later state change retries.
   if (!onHome) return;
 

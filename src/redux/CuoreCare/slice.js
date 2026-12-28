@@ -204,7 +204,8 @@ const cuoreCareSlice = createSlice({
 
     /* ---- availability: dates + slots ---- */
     builder
-      .addCase(getDoctorAvailableDates.pending, state => {
+      .addCase(getDoctorAvailableDates.pending, (state, action) => {
+        state.availability.datesRequest = action.meta.requestId;
         state.availability.datesLoading = true;
         state.availability.error = null;
         state.availability.dates = [];
@@ -212,25 +213,30 @@ const cuoreCareSlice = createSlice({
         state.availability.slotsDate = null;
       })
       .addCase(getDoctorAvailableDates.fulfilled, (state, action) => {
+        if (state.availability.datesRequest !== action.meta.requestId) return; // an older answer, for another clinic or day
         state.availability.datesLoading = false;
         state.availability.dates = action.payload.dates;
         state.availability.configured = action.payload.configured;
       })
       .addCase(getDoctorAvailableDates.rejected, (state, action) => {
+        if (state.availability.datesRequest !== action.meta.requestId) return; // an older answer, for another clinic or day
         state.availability.datesLoading = false;
         state.availability.error = action.payload?.message || 'Failed to load dates';
       })
-      .addCase(getDoctorSlots.pending, state => {
+      .addCase(getDoctorSlots.pending, (state, action) => {
+        state.availability.slotsRequest = action.meta.requestId;
         state.availability.slotsLoading = true;
         state.availability.error = null;
       })
       .addCase(getDoctorSlots.fulfilled, (state, action) => {
+        if (state.availability.slotsRequest !== action.meta.requestId) return; // an older answer, for another clinic or day
         state.availability.slotsLoading = false;
         state.availability.slotsDate = action.payload.date;
         state.availability.slots = action.payload.slots;
         state.availability.configured = action.payload.configured;
       })
       .addCase(getDoctorSlots.rejected, (state, action) => {
+        if (state.availability.slotsRequest !== action.meta.requestId) return; // an older answer, for another clinic or day
         state.availability.slotsLoading = false;
         state.availability.slots = [];
         state.availability.error = action.payload?.message || 'Failed to load slots';

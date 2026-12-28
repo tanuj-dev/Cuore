@@ -40,3 +40,20 @@ export function whenLabel(date) {
     sameElse: 'D MMM YYYY',
   });
 }
+
+/** The suggested date has passed and the patient has not answered. */
+export function isOverdue(date, now = new Date()) {
+  const m = moment(date);
+  return !!date && m.isValid() && m.isBefore(moment(now), 'day');
+}
+
+/** "ZA vaccine due for YA" / "On 24 Nov 2026, with Dr. HG". */
+export function vaccineCardText({ vaccine, dueDate, doctorId, forPatient }, now = new Date()) {
+  const name = String(vaccine || '').trim() || 'A';
+  const due = moment(dueDate).format('D MMM YYYY');
+  const doctor = doctorId?.displayName ? `, with Dr. ${doctorId.displayName}` : '';
+  return {
+    title: `${/vaccine$/i.test(name) ? name : `${name} vaccine`} due${forPatient?.name ? ` for ${forPatient.name}` : ''}`,
+    meta: `${isOverdue(dueDate, now) ? 'Overdue, was due on' : 'On'} ${due}${doctor}`,
+  };
+}

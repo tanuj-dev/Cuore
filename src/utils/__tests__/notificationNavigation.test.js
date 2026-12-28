@@ -252,3 +252,24 @@ describe('navigateFromNotification', () => {
     jest.useRealTimers();
   });
 });
+
+describe('a Google review request', () => {
+  const { Linking } = require('react-native');
+  const openWith = url => {
+    const spy = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    spy.mockClear();
+    const { ref, navigate } = makeNavRef();
+    const data = { screen: 'GoogleReview', url };
+    navigateFromNotification(ref, resolveScreen(data), data);
+    expect(navigate).not.toHaveBeenCalled();
+    return spy.mock.calls.length;
+  };
+
+  it.each(['https://g.page/r/abc/review', 'https://maps.app.goo.gl/x', 'https://www.google.co.in/maps/place/x', 'https://search.google.com/local/writereview?placeid=1'])('opens %s', url => {
+    expect(openWith(url)).toBe(1);
+  });
+
+  it.each([undefined, 'http://g.page/r/x', 'https://evil.test/', 'https://www.google.com/url?q=https://evil.test', 'https://google.com.evil.test/maps/'])('does not open %s', url => {
+    expect(openWith(url)).toBe(0);
+  });
+});

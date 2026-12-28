@@ -63,10 +63,11 @@ import moment from 'moment';
 import { Fonts } from '../../utilities';
 import { logoutUser } from '../../redux/Auth/authThunk';
 import SessionExpiredModal from '../../components/SessionExpired';
-import { checkReminderThunk, getPendingDoctorReminders, respondToDoctorReminder, deleteReminderThunk } from '../../redux/slices';
+import { checkReminderThunk, getPendingDoctorReminders, respondToDoctorReminder, dismissCheckup, dismissVaccine, answerDoctorRequest, deleteReminderThunk } from '../../redux/slices';
 import { getNotification } from '../../redux/Home/notificationThunk';
 import { dismissAlert, respondCheckin } from '../../redux/Home/homeThunk';
 import { fetchCycle } from '../../redux/Cycle/thunks';
+import { setActiveProfile } from '../../redux/Dependants/slice';
 import { useCustomAlert } from '../../hooks/useCustomAlert';
 import SubscriptionExpiringModal from '../../components/SubscriptionExpiringModal';
 import {
@@ -404,6 +405,9 @@ const Today = ({ navigation, route }) => {
    * row need Accept/Decline"; the rows are needed for the pinned follow-up cards above the day,
    * which exist precisely BECAUSE a follow-up months away generates no schedule row at all. */
   const [pendingDoctorReminders, setPendingDoctorReminders] = useState([]);
+  const [checkups, setCheckups] = useState([]);
+  const [vaccines, setVaccines] = useState([]);
+  const [doctorRequests, setDoctorRequests] = useState([]);
   const [respondingReminderId, setRespondingReminderId] = useState(null);
 
   const dispatch = useDispatch();
@@ -626,8 +630,11 @@ const Today = ({ navigation, route }) => {
     if (!userId) return;
     dispatch(getPendingDoctorReminders(userId)).then(res => {
       if (getPendingDoctorReminders.fulfilled.match(res)) {
-        const list = res.payload || [];
+        const list = res.payload?.reminders || [];
         setPendingDoctorReminders(list);
+        setCheckups(res.payload?.checkups || []);
+        setVaccines(res.payload?.vaccines || []);
+        setDoctorRequests(res.payload?.doctorRequests || []);
         setPendingDoctorReminderIds(new Set(list.map(r => r._id?.toString())));
       }
     });
@@ -706,6 +713,74 @@ const Today = ({ navigation, route }) => {
     } catch (error) {
       setToastType('error');
       setToast('Could not decline this. Please try again.');
+    } finally {
+      setRespondingReminderId(null);
+    }
+  };
+
+  // Booking does not dismiss the card: the server drops it once a new visit is booked.
+  const handleCheckupBook = checkup =>
+    navigation.navigate('CuoreCare', {
+      screen: 'CuoreCareDoctors',
+      params: { bookWithDoctorId: checkup.doctorId?._id || null },
+    });
+
+  const handleCheckupDismiss = async checkup => {
+    if (respondingReminderId) return;
+    setRespondingReminderId(checkup.prescriptionId);
+    try {
+      await dispatch(
+        dismissCheckup({ userId, prescriptionId: checkup.prescriptionId }),
+      ).unwrap();
+      setCheckups(prev => prev.filter(c => c.prescriptionId !== checkup.prescriptionId));
+    } catch (error) {
+      setToastType('error');
+      setToast('Could not remove this. Please try again.');
+    } finally {
+      setRespondingReminderId(null);
+    }
+  };
+
+  // Booked for whoever the vaccine is for: the booking screen reads the active family member.
+  const handleVaccineBook = card => {
+    dispatch(setActiveProfile(card.forPatient?.patientId || null));
+    navigation.navigate('CuoreCare', {
+      screen: 'CuoreCareDoctors',
+      params: {
+        bookWithDoctorId: card.doctorId?._id || null,
+        initialDate: moment(card.dueDate).format('YYYY-MM-DD'),
+      },
+    });
+  };
+
+  const handleVaccineDismiss = async card => {
+    if (respondingReminderId) return;
+    setRespondingReminderId(card.reminderId);
+    try {
+      await dispatch(dismissVaccine({ userId, reminderId: card.reminderId })).unwrap();
+      setVaccines(prev => prev.filter(v => v.reminderId !== card.reminderId));
+    } catch (error) {
+      setToastType('error');
+      setToast('Could not remove this. Please try again.');
+    } finally {
+      setRespondingReminderId(null);
+    }
+  };
+
+  const handleDoctorAnswer = async (card, accept) => {
+    if (respondingReminderId) return;
+    setRespondingReminderId(card.requestId);
+    try {
+      await dispatch(answerDoctorRequest({ userId, requestId: card.requestId, accept })).unwrap();
+      setDoctorRequests(prev => prev.filter(d => d.requestId !== card.requestId));
+      if (accept) {
+        dispatch(getProfile(userId)); // the profile lists every linked doctor
+        setToastType('success');
+        setToast(`Dr. ${String(card.doctorId?.displayName || '').replace(/^dr\.?\s*/i, '')} is now one of your doctors.`);
+      }
+    } catch (error) {
+      setToastType('error');
+      setToast('Could not save your answer. Please try again.');
     } finally {
       setRespondingReminderId(null);
     }
@@ -1209,6 +1284,14 @@ const Today = ({ navigation, route }) => {
         {!isCaregiver && (
           <PendingVisitCards
             reminders={pendingDoctorReminders}
+            checkups={checkups}
+            onBookCheckup={handleCheckupBook}
+            onDismissCheckup={handleCheckupDismiss}
+            vaccines={vaccines}
+            onBookVaccine={handleVaccineBook}
+            onDismissVaccine={handleVaccineDismiss}
+            doctorRequests={doctorRequests}
+            onAnswerDoctor={handleDoctorAnswer}
             respondingId={respondingReminderId}
             onAccept={handleVisitReminderAccept}
             onDecline={handleVisitReminderDecline}
@@ -1397,7 +1480,8 @@ const Today = ({ navigation, route }) => {
           </View>
 
           <FlatList
-            data={reminderList}
+            // A vaccine pinned above is not repeated in the day.
+            data={reminderList.filter(i => !vaccines.some(v => v.reminderId === String(i.sourceId)))}
             keyExtractor={(item, index) =>
               `${item?.id || item?.title || 'task'}-${index}`
             }

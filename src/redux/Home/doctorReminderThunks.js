@@ -16,7 +16,15 @@ export const getPendingDoctorReminders = createAsyncThunk(
       const response = await getApiCall(
         `/api/v1/timeline/${userId}/reminders/pending-doctor`,
       );
-      return response.data?.reminders || [];
+      return {
+        reminders: response.data?.reminders || [],
+        // Visits with no next date from the doctor, old enough to suggest a check-up.
+        checkups: response.data?.checkups || [],
+        // Vaccines due soon or missed, for the whole family.
+        vaccines: response.data?.vaccines || [],
+        // Doctors asking to add this patient to their list.
+        doctorRequests: response.data?.doctorRequests || [],
+      };
     } catch (error) {
       return rejectWithValue(
         error.response?.data || 'Failed to load doctor reminders',
@@ -37,5 +45,38 @@ export const respondToDoctorReminder = createAsyncThunk(
         error.response?.data || 'Failed to respond to reminder',
       );
     }
+  },
+);
+
+// "Not now" on a check-up card. The server remembers it, so the card does not come back.
+export const dismissCheckup = createAsyncThunk(
+  'reminders/dismissCheckup',
+  async ({ userId, prescriptionId }, { rejectWithValue }) => {
+    const res = await putApiCall(
+      `/api/v1/timeline/${userId}/checkups/${prescriptionId}/dismiss`,
+      {},
+    );
+    if (res?.status === 200) return { prescriptionId };
+    return rejectWithValue(res?.data || 'Failed to dismiss this check-up');
+  },
+);
+
+// "Not now" on a vaccine card, which may be a family member's.
+export const dismissVaccine = createAsyncThunk(
+  'reminders/dismissVaccine',
+  async ({ userId, reminderId }, { rejectWithValue }) => {
+    const res = await putApiCall(`/api/v1/timeline/${userId}/vaccines/${reminderId}/dismiss`, {});
+    if (res?.status === 200) return { reminderId };
+    return rejectWithValue(res?.data || 'Failed to dismiss this vaccine reminder');
+  },
+);
+
+// A doctor asked to add this patient. Their records open to that doctor only on `accept: true`.
+export const answerDoctorRequest = createAsyncThunk(
+  'reminders/answerDoctorRequest',
+  async ({ userId, requestId, accept }, { rejectWithValue }) => {
+    const res = await putApiCall(`/api/v1/timeline/${userId}/doctor-requests/${requestId}`, { accept });
+    if (res?.status === 200) return { requestId, accept };
+    return rejectWithValue(res?.data || 'Failed to answer this request');
   },
 );

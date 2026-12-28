@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   StyleSheet,
@@ -10,9 +10,10 @@ import {
 } from 'react-native';
 import { Check, ShieldCheck } from 'lucide-react-native';
 import Toast from '../../components/Toast';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useDispatch, useSelector } from 'react-redux';
 import { createAccountThunk } from '../../redux/slices';
+import { getApiCall } from '../../utilities/Services';
 import { useCustomAlert } from '../../hooks/useCustomAlert';
 import EncryptedStorage from 'react-native-encrypted-storage';
 import { Text } from '../../components/ui/Text';
@@ -32,13 +33,35 @@ const CreateAccountScreen = () => {
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [familyNumber, setFamilyNumber] = useState('');
-  const [doctorCode, setDoctorCode] = useState('');
+  const linkedCode = useRoute().params?.doctorCode; // from a doctor's QR
+  const [doctorCode, setDoctorCode] = useState(linkedCode || '');
+  const [doctorName, setDoctorName] = useState('');
   const [corporateCode, setCorporateCode] = useState('');
   const [isChecked, setIsChecked] = useState(false);
   const [toast, setToast] = useState(null);
 
   // Optional: get loading from redux
   const { loading } = useSelector(state => state.auth || {});
+
+  useEffect(() => {
+    if (linkedCode) setDoctorCode(linkedCode);
+  }, [linkedCode]);
+
+  // Names the doctor behind the code, so the patient can see it is the right one.
+  useEffect(() => {
+    const code = doctorCode.trim();
+    setDoctorName('');
+    if (code.length < 5) return undefined;
+    let live = true;
+    const timer = setTimeout(async () => {
+      const res = await getApiCall(`/api/v1/auth/details/${encodeURIComponent(code)}`).catch(() => null);
+      if (live && res?.data?.doctorName) setDoctorName(res.data.doctorName);
+    }, 500);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [doctorCode]);
 
   const handleCreateAccount = async () => {
     // Basic validations
@@ -85,7 +108,7 @@ const CreateAccountScreen = () => {
       phone: `+91${mobileNumber}`,
       display_name: fullName,
       caregiver_mobile: familyNumber.trim() ? `+91${familyNumber.trim()}` : '',
-      doctor_code: doctorCode.toString(),
+      doctor_code: doctorCode.trim(),
       corporate_code: corporateCode.toString(),
       consent_flags: {
         tos: true,
@@ -206,6 +229,7 @@ const CreateAccountScreen = () => {
                   value={doctorCode}
                   onChangeText={setDoctorCode}
                   autoCapitalize="characters"
+                  hint={doctorName ? `Dr. ${doctorName.replace(/^dr\.?\s*/i, '')}` : undefined}
                 />
                 <Field
                   label="Corporate code"

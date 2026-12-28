@@ -1,11 +1,12 @@
 import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Clock, Video as VideoIcon } from 'lucide-react-native';
+import { Clock, MapPin, Video as VideoIcon } from 'lucide-react-native';
 import { CC, statusMeta, modeMeta, modeIcon } from '../CuoreCare/ccTheme';
 import { fmtRange } from '../CuoreCare/ccFormat';
 import { DoctorAvatar } from '../CuoreCare/components';
 import { useJoinWindow } from '../CuoreCare/joinWindow';
+import { visitPlace } from '../CuoreCare/clinics';
 
 const F = CC.fonts;
 
@@ -26,6 +27,7 @@ export default function ConsultationTimeCard({ appointment }) {
   const ModeIcon = modeIcon(appointment?.mode);
   const mode = modeMeta(appointment?.mode);
   const status = statusMeta(appointment?.status);
+  const place = visitPlace(appointment);
   const { canJoin, joinLabel, isWalkIn } = useJoinWindow(appointment);
 
   // Both the card body and the action land on the same screen — one owns the consultation.
@@ -83,6 +85,16 @@ export default function ConsultationTimeCard({ appointment }) {
         </Text>
       </View>
 
+      {/* Which clinic, for a doctor who has more than one. */}
+      {!!place && (
+        <View style={styles.timeRow}>
+          <MapPin size={13} color={CC.primary} />
+          <Text style={[styles.timeText, styles.placeText]} numberOfLines={2}>
+            {[place.name, place.address].filter(Boolean).join(', ')}
+          </Text>
+        </View>
+      )}
+
       {/* Why the action is unavailable, rather than an unexplained disabled button. */}
       {!!joinLabel && !isWalkIn && <Text style={styles.hint}>{joinLabel}</Text>}
 
@@ -115,6 +127,7 @@ const styles = StyleSheet.create({
   statusText: { fontFamily: F.PoppinsSemiBold, fontSize: 10.5 },
   timeRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10 },
   timeText: { fontFamily: F.PoppinsMedium, fontSize: 12.5, color: CC.text, marginLeft: 6 },
+  placeText: { flex: 1 },
   hint: { fontFamily: F.PoppinsRegular, fontSize: 11, color: CC.muted, marginTop: 6 },
   action: {
     flexDirection: 'row',

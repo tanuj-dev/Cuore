@@ -1,8 +1,9 @@
 import React from 'react';
+import moment from 'moment';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { CalendarClock, Stethoscope } from 'lucide-react-native';
+import { CalendarClock, Stethoscope, Syringe, UserPlus } from 'lucide-react-native';
 import { Fonts, hp, wp } from '../../utilities';
-import { visitRemindersFrom, whenLabel } from './visitReminders';
+import { isOverdue, vaccineCardText, visitRemindersFrom, whenLabel } from './visitReminders';
 
 /**
  * FOLLOW-UP AND NEXT-VISIT REMINDERS, PINNED TO THE TOP OF TODAY.
@@ -18,8 +19,9 @@ import { visitRemindersFrom, whenLabel } from './visitReminders';
  * therefore showed the patient nothing at all until the morning it was due, which is the one
  * day it is too late to arrange anything.
  *
- * So a PENDING visit reminder is shown here, above the day, from the moment the doctor issues it
- * until the patient answers it. Medicine reminders are deliberately NOT pinned: they are a daily
+ * So a PENDING visit reminder is shown here, above the day, from the day before the suggested
+ * date (the server decides, backend utils/visitCards.js) until the patient answers it. Once the
+ * date has passed with no answer the card turns orange. Medicine reminders are deliberately NOT pinned: they are a daily
  * routine that belongs in the schedule at its dose time, and pinning three medicines would bury
  * the day under a wall of cards.
  *
@@ -30,62 +32,172 @@ import { visitRemindersFrom, whenLabel } from './visitReminders';
  *
  * Declining removes the card; the server also drops the reminder's future cards (see
  * timelineController.respondToReminder), so it does not come back tomorrow.
+ *
+ * ── CHECK-UPS ────────────────────────────────────────────────────────────────────────────────
+ * When the doctor set no next visit at all, the server sends the visit as a `checkup` after a
+ * while, and it is shown here in the same place with "Book" and "Not now".
+ *
+ * ── VACCINES ─────────────────────────────────────────────────────────────────────────────────
+ * The same, for the account holder and every family member: "ZA vaccine due for YA, with Dr. HG,
+ * on 24 Nov". The server drops a card once the dose is recorded or a visit is booked.
+ *
+ * ── DOCTOR REQUESTS ──────────────────────────────────────────────────────────────────────────
+ * A doctor who knows this mobile number asked to add the patient. First in the list, because it
+ * decides who can read their records.
  */
 
-export default function PendingVisitCards({ reminders, respondingId, onAccept, onDecline }) {
+const OVERDUE = '#C2410C';
+const BRAND = '#1E64AC';
+
+const doctorLabel = doctor =>
+  doctor?.displayName ? `Dr. ${doctor.displayName.replace(/^dr\.?\s*/i, '')}` : 'your doctor';
+
+/** One pinned card: what it is, when, and the two answers. Orange once its date has passed. */
+function PinnedCard({ Icon, title, meta, overdue, busy, primary, secondary }) {
+  return (
+    <View style={[styles.card, overdue && styles.cardOverdue]}>
+      <View style={[styles.iconWrap, overdue && styles.iconWrapOverdue]}>
+        <Icon size={hp(2.2)} color={overdue ? OVERDUE : BRAND} />
+      </View>
+      <View style={styles.body}>
+        <Text style={styles.title} numberOfLines={2}>
+          {title}
+        </Text>
+        <Text style={[styles.meta, overdue && styles.metaOverdue]} numberOfLines={2}>
+          {meta}
+        </Text>
+        <View style={styles.actions}>
+          <TouchableOpacity
+            disabled={busy}
+            onPress={primary.onPress}
+            style={[styles.accept, overdue && styles.acceptOverdue, busy && styles.busy]}
+            accessibilityLabel={primary.hint}
+          >
+            {busy ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.acceptText}>{primary.label}</Text>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            disabled={busy}
+            onPress={secondary.onPress}
+            style={[styles.decline, busy && styles.busy]}
+            accessibilityLabel={secondary.hint}
+          >
+            <Text style={styles.declineText}>{secondary.label}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export default function PendingVisitCards({
+  reminders,
+  checkups = [],
+  vaccines = [],
+  respondingId,
+  onAccept,
+  onDecline,
+  onBookCheckup,
+  onDismissCheckup,
+  onBookVaccine,
+  onDismissVaccine,
+  doctorRequests = [],
+  onAnswerDoctor,
+}) {
   const items = visitRemindersFrom(reminders);
-  if (!items.length) return null;
+  if (!items.length && !checkups.length && !vaccines.length && !doctorRequests.length) return null;
 
   return (
     <View style={styles.wrap}>
-      {items.map(r => {
-        const busy = respondingId === String(r._id);
-        const doctorName = r.doctorId?.displayName ? `Dr. ${r.doctorId.displayName}` : 'your doctor';
-        const isNextVisit = r.visitKind === 'next_visit' || /^next visit/i.test(String(r.title || ''));
-
+      {doctorRequests.map(d => {
+        const name = doctorLabel(d.doctorId);
         return (
-          <View key={String(r._id)} style={styles.card}>
-            <View style={styles.iconWrap}>
-              {isNextVisit ? (
-                <CalendarClock size={hp(2.2)} color="#1E64AC" />
-              ) : (
-                <Stethoscope size={hp(2.2)} color="#1E64AC" />
-              )}
-            </View>
-
-            <View style={styles.body}>
-              <Text style={styles.title} numberOfLines={1}>
-                {isNextVisit ? 'Next visit' : 'Follow-up'} with {doctorName}
-              </Text>
-              <Text style={styles.meta} numberOfLines={2}>
-                {r.startDate ? `Suggested for ${whenLabel(r.startDate)}` : 'Date to be decided'}
-                {r.note ? ` · ${r.note}` : ''}
-              </Text>
-
-              <View style={styles.actions}>
-                <TouchableOpacity
-                  disabled={busy}
-                  onPress={() => onAccept?.(r)}
-                  style={[styles.accept, busy && styles.busy]}
-                  accessibilityLabel={`Accept and book the ${isNextVisit ? 'next visit' : 'follow-up'}`}
-                >
-                  {busy ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.acceptText}>Accept &amp; book</Text>
-                  )}
-                </TouchableOpacity>
-                <TouchableOpacity
-                  disabled={busy}
-                  onPress={() => onDecline?.(r)}
-                  style={[styles.decline, busy && styles.busy]}
-                  accessibilityLabel="Decline this visit"
-                >
-                  <Text style={styles.declineText}>Decline</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
+          <PinnedCard
+            key={`doctor-${d.requestId}`}
+            Icon={UserPlus}
+            title={`${name} wants to add you as a patient`}
+            meta={`${d.doctorId?.specialization ? `${d.doctorId.specialization}. ` : ''}They will see your health records only if you accept.`}
+            busy={respondingId === d.requestId}
+            primary={{ label: 'Accept', hint: `Accept ${name} as your doctor`, onPress: () => onAnswerDoctor?.(d, true) }}
+            secondary={{ label: 'Decline', hint: `Decline ${name}`, onPress: () => onAnswerDoctor?.(d, false) }}
+          />
+        );
+      })}
+      {items.map(r => {
+        const overdue = isOverdue(r.startDate);
+        const isNextVisit = r.visitKind === 'next_visit' || /^next visit/i.test(String(r.title || ''));
+        const when = !r.startDate
+          ? 'Date to be decided'
+          : overdue
+          ? `Overdue, was suggested for ${whenLabel(r.startDate)}`
+          : `Suggested for ${whenLabel(r.startDate)}`;
+        return (
+          <PinnedCard
+            key={String(r._id)}
+            Icon={isNextVisit ? CalendarClock : Stethoscope}
+            title={`${isNextVisit ? 'Next visit' : 'Follow-up'} with ${doctorLabel(r.doctorId)}`}
+            meta={r.note ? `${when} · ${r.note}` : when}
+            overdue={overdue}
+            busy={respondingId === String(r._id)}
+            primary={{
+              label: 'Accept & book',
+              hint: `Accept and book the ${isNextVisit ? 'next visit' : 'follow-up'}`,
+              onPress: () => onAccept?.(r),
+            }}
+            secondary={{ label: 'Decline', hint: 'Decline this visit', onPress: () => onDecline?.(r) }}
+          />
+        );
+      })}
+      {vaccines.map(v => {
+        const text = vaccineCardText(v);
+        return (
+          <PinnedCard
+            key={`vaccine-${v.reminderId}`}
+            Icon={Syringe}
+            title={text.title}
+            meta={text.meta}
+            overdue={isOverdue(v.dueDate)}
+            busy={respondingId === v.reminderId}
+            primary={{
+              label: 'Book a visit',
+              hint: `Book a visit for the ${v.vaccine} vaccine`,
+              onPress: () => onBookVaccine?.(v),
+            }}
+            secondary={{
+              label: 'Not now',
+              hint: 'Dismiss this vaccine reminder',
+              onPress: () => onDismissVaccine?.(v),
+            }}
+          />
+        );
+      })}
+      {checkups.map(c => {
+        const name = doctorLabel(c.doctorId);
+        return (
+          <PinnedCard
+            key={`checkup-${c.prescriptionId}`}
+            Icon={Stethoscope}
+            title={`Check-up with ${name}`}
+            meta={
+              c.lastVisitAt
+                ? `It may be time to go back. Last visit ${moment(c.lastVisitAt).format('D MMM YYYY')}.`
+                : 'It may be time to go back.'
+            }
+            busy={respondingId === String(c.prescriptionId)}
+            primary={{
+              label: 'Book a visit',
+              hint: `Book a check-up with ${name}`,
+              onPress: () => onBookCheckup?.(c),
+            }}
+            secondary={{
+              label: 'Not now',
+              hint: 'Dismiss this check-up reminder',
+              onPress: () => onDismissCheckup?.(c),
+            }}
+          />
         );
       })}
     </View>
@@ -103,6 +215,10 @@ const styles = StyleSheet.create({
     padding: wp(3.5),
     marginBottom: hp(1),
   },
+  cardOverdue: { backgroundColor: '#FFF7ED', borderColor: '#FB923C' },
+  iconWrapOverdue: { backgroundColor: '#FFEDD5' },
+  metaOverdue: { color: OVERDUE },
+  acceptOverdue: { backgroundColor: OVERDUE },
   iconWrap: {
     width: wp(9),
     height: wp(9),

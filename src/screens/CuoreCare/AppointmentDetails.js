@@ -23,12 +23,14 @@ import {
   Info,
   User,
   ClipboardList,
+  MapPin,
 } from 'lucide-react-native';
 
 import { CC, statusMeta, modeMeta, modeIcon } from './ccTheme';
 import { CCHeader, PrimaryButton, SecondaryButton, StatusPill, DoctorAvatar, Card } from './components';
 import { fmtDayLabel, fmtRange, fmtTime } from './ccFormat';
 import { useJoinWindow } from './joinWindow';
+import { visitPlace } from './clinics';
 import { useCancelWindow } from './cancelWindow';
 import { useCustomAlert } from '../../hooks/useCustomAlert';
 import {
@@ -207,7 +209,7 @@ export default function AppointmentDetails({ navigation, route }) {
     const doctorId = appt?.doctorId?._id || appt?.doctorId;
     if (!doctorId) return;
     setRSlotsLoading(true);
-    const res = await dispatch(getDoctorSlots({ doctorId, date: day, channel: appt?.channel || 'teleconsult' }));
+    const res = await dispatch(getDoctorSlots({ doctorId, date: day, channel: appt?.channel || 'teleconsult', locationId: appt?.locationId || undefined }));
     setRSlotsLoading(false);
     if (getDoctorSlots.fulfilled.match(res)) {
       const own = appt?.scheduledStart ? new Date(appt.scheduledStart).getTime() : null;
@@ -277,6 +279,7 @@ export default function AppointmentDetails({ navigation, route }) {
   }
 
   const meta = modeMeta(appt.mode);
+  const place = visitPlace(appt);
 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
@@ -339,6 +342,15 @@ export default function AppointmentDetails({ navigation, route }) {
               </Text>
             </View>
           </View>
+          {!!place && (
+            <View style={[styles.infoRow, styles.reasonRow]}>
+              <MapPin size={18} color={CC.primary} />
+              <View style={{ marginLeft: 12, flex: 1 }}>
+                <Text style={styles.infoValue}>{place.name}</Text>
+                {!!place.address && <Text style={styles.infoSub}>{place.address}</Text>}
+              </View>
+            </View>
+          )}
           {!!appt.reason && (
             <View style={[styles.infoRow, styles.reasonRow]}>
               <FileText size={18} color={CC.subText} />

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch } from 'react-redux';
@@ -6,11 +6,12 @@ import { ShieldCheck, Clock, AlertTriangle, Lock } from 'lucide-react-native';
 import RazorpayCheckout from 'react-native-razorpay';
 
 import { CC } from './ccTheme';
-import { CCHeader, PrimaryButton, Card } from './components';
+import { CCHeader, PrimaryButton, SecondaryButton, Card } from './components';
 import { useCustomAlert } from '../../hooks/useCustomAlert';
 import {
   getConsultationPayment,
   confirmConsultationPayment,
+  deferConsultationPayment,
   reconcileConsultationPayment,
 } from '../../redux/CuoreCare/thunks';
 
@@ -53,6 +54,7 @@ export default function Checkout({ route, navigation }) {
   const [payment, setPayment] = useState(route?.params?.payment || null);
   const [loading, setLoading] = useState(!route?.params?.payment);
   const [paying, setPaying] = useState(false);
+  const [deferring, setDeferring] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -75,15 +77,29 @@ export default function Checkout({ route, navigation }) {
    * this second condition is what makes the screen recover on its own against a build that
    * does not, instead of presenting a dead Pay button. */
   const needsCheckout = !!payment && payment.payable !== false && payment.amountPaise > 0 && !payment.checkout;
+  const fetched = useRef(false);
   useEffect(() => {
-    if (!payment || needsCheckout) load();
-    // `needsCheckout` is false once a fetched payment carries its checkout block, so this
-    // cannot loop: a payment that genuinely has no gateway (bypassed, zero amount) never
-    // satisfies the condition in the first place.
+    // Once only. While the payment gateway is down the server's answer has no checkout block
+    // either, so refetching until one arrives called the server without end behind a spinner.
+    if (fetched.current || (payment && !needsCheckout)) return;
+    fetched.current = true;
+    load();
   }, [payment, needsCheckout, load]);
 
-  /* No "Pay at the clinic" option (removed on client request, Oct 2026): every booking is paid
-     upfront before it is confirmed, walk-in included. The server refuses deferral too. */
+  /* Pay later, walk-in only (back on client request, Dec 2026). The booking goes to the doctor
+     now and the fee is collected at reception. The server refuses it for a teleconsult. */
+  const onPayLater = async () => {
+    setError('');
+    setDeferring(true);
+    const res = await dispatch(deferConsultationPayment({ appointmentId }));
+    setDeferring(false);
+    if (deferConsultationPayment.fulfilled.match(res)) {
+      navigation.replace('CuoreCareAppointment', { appointmentId, justBooked: true });
+      return;
+    }
+    setError(res.payload?.message || 'Could not confirm your booking. Please try again, or pay now.');
+  };
+  const canPayLater = payment?.channel === 'walkin';
 
   const onPay = async () => {
     setError('');
@@ -222,7 +238,7 @@ export default function Checkout({ route, navigation }) {
     <SafeAreaView style={styles.safe} edges={[]}>
       <CCHeader
         title="Payment"
-        subtitle="Complete payment to send your request"
+        subtitle={canPayLater ? 'Pay now or later at the clinic' : 'Complete payment to send your request'}
         onBack={() => navigation.goBack()}
       />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -231,8 +247,9 @@ export default function Checkout({ route, navigation }) {
         <View style={styles.notice}>
           <Clock size={15} color={CC.warning} />
           <Text style={styles.noticeText}>
-            Your slot is held while you pay. Your doctor receives the request once payment is
-            confirmed.
+            {canPayLater
+              ? 'Your slot is held for now. Pay now, or choose to pay later at the clinic, to send your request to the doctor.'
+              : 'Your slot is held while you pay. Your doctor receives the request once payment is confirmed.'}
           </Text>
         </View>
 
@@ -262,10 +279,23 @@ export default function Checkout({ route, navigation }) {
         <PrimaryButton
           label={`Pay ${payment?.total || ''}`}
           loading={paying}
-          disabled={paying}
+          disabled={paying || deferring}
           style={{ marginTop: 18 }}
           onPress={onPay}
         />
+        {canPayLater ? (
+          <SecondaryButton
+            label={deferring ? 'Confirming your booking' : 'Pay later at the clinic'}
+            disabled={paying || deferring}
+            style={{ marginTop: 10 }}
+            onPress={onPayLater}
+          />
+        ) : null}
+        {canPayLater ? (
+          <Text style={styles.payLaterNote}>
+            At the clinic you pay only the consultation fee, without the online payment charge.
+          </Text>
+        ) : null}
         <View style={styles.secure}>
           <Lock size={12} color={CC.muted} />
           <Text style={styles.secureText}>Payment is verified securely by Cuore.</Text>
@@ -276,6 +306,7 @@ export default function Checkout({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  payLaterNote: { fontFamily: CC.fonts.regular, fontSize: 13, color: CC.subText, textAlign: 'center', marginTop: 8, lineHeight: 19 },
   safe: { flex: 1, backgroundColor: CC.surface },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
   body: { padding: 16, paddingBottom: 40 },

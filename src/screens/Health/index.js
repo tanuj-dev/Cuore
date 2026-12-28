@@ -30,6 +30,7 @@ import {
   Share2,
   FolderOpen,
   FileUp,
+  HeartPulse,
   Pencil,
   ShieldCheck,
   Activity,
@@ -589,6 +590,27 @@ const Health = ({ navigation }) => {
                     )}
                   />
                 </View>
+
+                {/* Labs and vitals over time */}
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('LabsVitals')}
+                  style={styles.card}
+                  accessibilityRole="button"
+                  accessibilityLabel="Labs and vitals"
+                >
+                  <Text style={styles.sectionTitle}>Labs and Vitals</Text>
+                  <View style={styles.recordsTile}>
+                    <View style={styles.recordsTileIcon}>
+                      <HeartPulse size={20} color="#1E64AC" />
+                    </View>
+                    <View style={styles.recordsTileText}>
+                      <Text style={styles.recordsTileTitle}>Readings and progress</Text>
+                      <Text style={styles.recordsTileSub}>
+                        Add values, see charts, share with your doctor
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
 
                 {/* Medical References Card */}
                 <TouchableOpacity

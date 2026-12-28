@@ -12,9 +12,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { useDispatch, useSelector } from 'react-redux';
 import moment from 'moment';
-import { Video, Phone, MessageSquare, Stethoscope, CalendarX, Clock } from 'lucide-react-native';
+import { Video, Phone, MessageSquare, Stethoscope, CalendarX, Clock, MapPin, CheckCircle2 } from 'lucide-react-native';
 
 import { CC } from './ccTheme';
+import { chosenClinic, clinicsFor } from './clinics';
 import { fmtTime } from './ccFormat';
 import { CCHeader, PrimaryButton, DoctorAvatar, Card, EmptyState } from './components';
 import { useCustomAlert } from '../../hooks/useCustomAlert';
@@ -112,6 +113,15 @@ export default function BookAppointment({ navigation, route }) {
   const doctorId = doctor?._id;
   const channel = mode ? CHANNEL_FOR_MODE[mode] : null;
 
+  /* Which clinic, for a doctor who sees walk-ins at more than one. Nothing is chosen for the
+   * patient: each clinic has its own hours, and a time at the wrong address is a wasted trip.
+   * Until they pick, `slotChannel` is null and no dates are loaded or shown. */
+  const [clinicId, setClinicId] = useState(null);
+  const clinics = clinicsFor(doctor, mode);
+  const clinic = chosenClinic(clinics, clinicId);
+  const locationId = clinic?.id;
+  const slotChannel = clinics.length && !clinic ? null : channel;
+
   // The family list, so "Who is this for?" has something to offer. Fetched here rather than
   // relied upon from a previous screen: this screen is reachable directly from a notification
   // deep link, where nothing else would have loaded it.
@@ -123,21 +133,21 @@ export default function BookAppointment({ navigation, route }) {
   // independent slot lists) — switching between video/voice/chat doesn't refetch, since
   // those all share the same teleconsult channel/slot list.
   useEffect(() => {
-    if (doctorId && channel) dispatch(getDoctorAvailableDates({ doctorId, channel }));
+    if (doctorId && slotChannel) dispatch(getDoctorAvailableDates({ doctorId, channel: slotChannel, locationId }));
     setSelectedDate(null);
     setSelectedSlot(null);
     return () => {
       dispatch(resetBookingAvailability());
     };
-  }, [dispatch, doctorId, channel]);
+  }, [dispatch, doctorId, slotChannel, locationId]);
 
   const pickDate = useCallback(
     dateStr => {
       setSelectedDate(dateStr);
       setSelectedSlot(null);
-      if (doctorId && channel) dispatch(getDoctorSlots({ doctorId, date: dateStr, channel }));
+      if (doctorId && channel) dispatch(getDoctorSlots({ doctorId, date: dateStr, channel, locationId }));
     },
-    [dispatch, doctorId, channel],
+    [dispatch, doctorId, channel, locationId],
   );
 
   /* Open on the prescribed day once the bookable dates are known.
@@ -161,7 +171,7 @@ export default function BookAppointment({ navigation, route }) {
   //
   // If the socket is down this is simply inert: the screen keeps working from its initial fetch.
   useEffect(() => {
-    if (!doctorId || !channel) return undefined;
+    if (!doctorId || !slotChannel) return undefined;
     const socket = getSocket();
     if (!socket) return undefined;
 
@@ -175,8 +185,8 @@ export default function BookAppointment({ navigation, route }) {
     // A refetch is paired with it because anything could have changed while we were away.
     const onConnect = () => {
       subscribeSlots(doctorId, channel);
-      dispatch(getDoctorAvailableDates({ doctorId, channel }));
-      if (selectedDate) dispatch(getDoctorSlots({ doctorId, date: selectedDate, channel }));
+      dispatch(getDoctorAvailableDates({ doctorId, channel, locationId }));
+      if (selectedDate) dispatch(getDoctorSlots({ doctorId, date: selectedDate, channel, locationId }));
     };
 
     const onSlotsChanged = payload => {
@@ -189,9 +199,9 @@ export default function BookAppointment({ navigation, route }) {
 
       // The date strip itself can change either way — a day can become fully booked, or open
       // up again — so it is refetched on every signal.
-      dispatch(getDoctorAvailableDates({ doctorId, channel }));
+      dispatch(getDoctorAvailableDates({ doctorId, channel, locationId }));
       if (selectedDate && affectsOpenDay) {
-        dispatch(getDoctorSlots({ doctorId, date: selectedDate, channel }));
+        dispatch(getDoctorSlots({ doctorId, date: selectedDate, channel, locationId }));
       }
     };
 
@@ -202,7 +212,7 @@ export default function BookAppointment({ navigation, route }) {
       socket.off('connect', onConnect);
       unsubscribeSlots(doctorId, channel);
     };
-  }, [dispatch, doctorId, channel, selectedDate]);
+  }, [dispatch, doctorId, channel, slotChannel, locationId, selectedDate]);
 
   // If the slot the patient has already tapped disappears from a refreshed list, drop the
   // selection rather than letting them submit a time that is now taken — otherwise the first
@@ -230,6 +240,7 @@ export default function BookAppointment({ navigation, route }) {
         mode,
         scheduledStart: selectedSlot.start,
         reason: reason.trim(),
+        ...(locationId ? { locationId } : {}),
         timezone: deviceTimezone(),
         // Omitted for the account holder — the server treats an absent patientId as "the
         // caller", and it verifies the link for anything else, so this is a hint rather than
@@ -267,7 +278,7 @@ export default function BookAppointment({ navigation, route }) {
       // `channel` is REQUIRED by /doctors/:id/slots (requireDoctorChannelAccess rejects a
       // request without it), so omitting it here made this recovery refetch 400 silently and
       // leave the stale list on screen — the one moment the patient most needs it refreshed.
-      if (selectedDate) dispatch(getDoctorSlots({ doctorId, date: selectedDate, channel }));
+      if (selectedDate) dispatch(getDoctorSlots({ doctorId, date: selectedDate, channel, locationId }));
       alert('Slot no longer available', err?.message || 'Please pick another time.');
     } else if (err?.code === 'NO_AVAILABILITY') {
       alert('No slots yet', err?.message || "This doctor hasn't opened any consultation slots yet.");
@@ -453,9 +464,44 @@ export default function BookAppointment({ navigation, route }) {
               Consultation fee set by your doctor. Taxes and fees are shown before you pay.
             </Text>
 
+            {/* Clinic */}
+            {clinics.length > 0 && (
+              <>
+                <Text style={styles.section}>{clinics.length > 1 ? 'Select a clinic' : 'Clinic'}</Text>
+                <View style={styles.clinicList}>
+                  {clinics.map(c => {
+                    const on = clinic?.id === c.id;
+                    return (
+                      <TouchableOpacity
+                        key={c.id}
+                        style={[styles.clinicCard, on && styles.clinicCardActive]}
+                        onPress={() => setClinicId(c.id)}
+                        disabled={clinics.length === 1}
+                        activeOpacity={0.85}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: on }}
+                      >
+                        <MapPin size={18} color={on ? CC.primary : CC.subText} />
+                        <View style={styles.clinicBody}>
+                          <Text style={[styles.clinicName, on && { color: CC.primary }]}>{c.name || 'Clinic'}</Text>
+                          {!!c.addressLine && <Text style={styles.clinicMeta}>{c.addressLine}</Text>}
+                          {!!c.timings && <Text style={styles.clinicMeta}>{c.timings}</Text>}
+                        </View>
+                        {on && <CheckCircle2 size={18} color={CC.primary} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+
             {/* Date */}
-            <Text style={styles.section}>Select a date</Text>
-            {renderDates()}
+            {!!slotChannel && (
+              <>
+                <Text style={styles.section}>Select a date</Text>
+                {renderDates()}
+              </>
+            )}
 
             {/* Time slots */}
             {selectedDate && (
@@ -514,6 +560,7 @@ export default function BookAppointment({ navigation, route }) {
               <View style={styles.summary}>
                 <Clock size={15} color={CC.primary} />
                 <Text style={styles.summaryText}>
+                  {clinic ? `${clinic.name || 'Clinic'}\n` : ''}
                   {moment(selectedSlot.start).format('ddd, D MMM')} · {fmtTime(selectedSlot.start)}
                   {selectedSlot.durationMinutes ? ` · ${selectedSlot.durationMinutes} min` : ''}
                 </Text>
@@ -522,9 +569,12 @@ export default function BookAppointment({ navigation, route }) {
 
             {/* Launch edits (5 Nov): payment happens BEFORE the request goes out. The server
                 already held an unpaid booking back from the doctor (pending_payment); the button
-                and note now say so, instead of "Request appointment" reading as already sent. */}
+                and note now say so, instead of "Request appointment" reading as already sent.
+                A walk-in may also be paid for later, at the clinic (Dec 2026). */}
             <Text style={styles.note}>
-              {needsPayment
+              {needsPayment && mode === 'in_person'
+                ? `Pay ₹${selectedPrice.rupees} on the next step, or choose to pay later at the clinic. Your request is then sent to the doctor.`
+                : needsPayment
                 ? `Pay ₹${selectedPrice.rupees} on the next step — your request is sent to the doctor only after payment. If the doctor declines or you cancel in time, it is refunded.`
                 : 'Your request is sent to the doctor for confirmation. You will be notified once it is accepted.'}
             </Text>
@@ -568,6 +618,21 @@ const styles = StyleSheet.create({
   modePriceMissing: { fontFamily: F.PoppinsRegular, fontSize: 11, color: CC.subText, marginTop: 4 },
   modeFootnote: { fontFamily: F.PoppinsRegular, fontSize: 11.5, color: CC.subText, marginTop: 8 },
   modeDesc: { fontFamily: F.PoppinsRegular, fontSize: 11, color: CC.muted, marginTop: 2 },
+
+  clinicList: { gap: 10 },
+  clinicCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: CC.white,
+    borderWidth: 1.5,
+    borderColor: CC.border,
+    borderRadius: 14,
+    padding: 14,
+  },
+  clinicCardActive: { borderColor: CC.primary, backgroundColor: CC.primarySoft },
+  clinicBody: { flex: 1, marginHorizontal: 12 },
+  clinicName: { fontFamily: F.PoppinsSemiBold, fontSize: 14, color: CC.text },
+  clinicMeta: { fontFamily: F.PoppinsRegular, fontSize: 12, color: CC.subText, marginTop: 2 },
 
   // Date chips
   dateRow: { gap: 10, paddingRight: 8 },
@@ -646,7 +711,7 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: 16,
   },
-  summaryText: { fontFamily: F.PoppinsMedium, fontSize: 13, color: CC.primary },
+  summaryText: { flex: 1, fontFamily: F.PoppinsMedium, fontSize: 13, color: CC.primary },
   note: {
     fontFamily: F.PoppinsRegular,
     fontSize: 12,

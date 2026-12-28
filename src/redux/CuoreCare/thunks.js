@@ -74,6 +74,10 @@ export const getCuoreCareDoctors = createAsyncThunk(
       specialization,
       page,
       limit,
+      // This version shows the patient's own doctors even with no schedule published.
+      includeUnpublished: 1,
+      // This version can choose between a doctor's clinics (`doctor.clinics`).
+      locations: 1,
     });
     const res = await ccGet(path);
     if (res.status === 200 && res.data?.status === 'success') {
@@ -88,10 +92,11 @@ export const getCuoreCareDoctors = createAsyncThunk(
 // Dates (within the doctor's booking horizon) that have at least one open slot.
 // `channel` ('walkin' | 'teleconsult') is required by the backend — a walk-in and a
 // teleconsult have independent slot lists for the same doctor.
+// `locationId`: which clinic's walk-in hours, for a doctor with several.
 export const getDoctorAvailableDates = createAsyncThunk(
   'cuoreCare/getAvailableDates',
-  async ({ doctorId, channel, from, to } = {}, { rejectWithValue }) => {
-    const path = withQuery(`/api/cuorecare/doctors/${doctorId}/available-dates`, { channel, from, to });
+  async ({ doctorId, channel, from, to, locationId } = {}, { rejectWithValue }) => {
+    const path = withQuery(`/api/cuorecare/doctors/${doctorId}/available-dates`, { channel, from, to, locationId });
     const res = await ccGet(path);
     if (res.status === 200 && res.data?.status === 'success') {
       return {
@@ -108,8 +113,8 @@ export const getDoctorAvailableDates = createAsyncThunk(
 // Open slots for one date. Booked / blocked / expired are already filtered out server-side.
 export const getDoctorSlots = createAsyncThunk(
   'cuoreCare/getSlots',
-  async ({ doctorId, date, channel } = {}, { rejectWithValue }) => {
-    const path = withQuery(`/api/cuorecare/doctors/${doctorId}/slots`, { date, channel });
+  async ({ doctorId, date, channel, locationId } = {}, { rejectWithValue }) => {
+    const path = withQuery(`/api/cuorecare/doctors/${doctorId}/slots`, { date, channel, locationId });
     const res = await ccGet(path);
     if (res.status === 200 && res.data?.status === 'success') {
       return { date, slots: res.data.slots || [], configured: res.data.configured !== false };
@@ -178,7 +183,7 @@ export const reconcileConsultationPayment = createAsyncThunk(
   },
 );
 
-/* "I'll pay at the clinic" — walk-in only, enforced server-side.
+/* "Pay later at the clinic" — walk-in only, enforced server-side.
  *
  * Until this existed, "Pay later" on a walk-in only navigated away: the booking stayed in
  * `pending_payment`, the doctor never saw it, and a cron quietly released the slot. The patient

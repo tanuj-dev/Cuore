@@ -1,4 +1,10 @@
+import { Linking } from 'react-native';
 import { handleIncomingCall as onIncomingCall } from '../call/callManager';
+
+// A doctor's Google review link (backend utils/googleReview.js checks it when it is saved). It
+// arrives in a notification, so anything that is not Google over https is ignored here too.
+const GOOGLE_LINK =
+  /^https:\/\/((www\.|maps\.)?google\.(com|co)(\.[a-z]{2})?|(www\.|maps\.)?google\.[a-z]{2}|g\.page|maps\.app\.goo\.gl|goo\.gl|share\.google|search\.google\.com)\/(?!url\b)/i;
 
 // CuoreCare deep-link targets live inside the CuoreCare tab stack and need params, so they
 // route through nested navigation. All other targets keep a plain top-level navigate.
@@ -60,6 +66,8 @@ export function resolveScreen(data) {
     'BookConsultation',
     // CuoreCare incoming call (iOS taps the APNs alert → routed to the full-screen screen)
     'IncomingCall',
+    // Opens the doctor's Google review link, not a screen
+    'GoogleReview',
   ];
   const raw = data?.screen;
   // Resolve a spec product name to its route first; an unaliased value passes through.
@@ -88,6 +96,10 @@ export function navigateFromNotification(navigationRef, screen = 'Today', data =
           },
           'notification',
         );
+        return;
+      }
+      if (resolved === 'GoogleReview') {
+        if (GOOGLE_LINK.test(String(data?.url || ''))) Linking.openURL(data.url).catch(() => {});
         return;
       }
       const innerScreen = CUORECARE_TARGETS[resolved];

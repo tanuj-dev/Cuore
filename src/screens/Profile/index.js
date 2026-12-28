@@ -38,6 +38,7 @@ import {
   Pencil,
   ChevronRight,
   HeartHandshake,
+  HeartPulse,
   Stethoscope,
   FolderHeart,
   Users,
@@ -63,6 +64,11 @@ const profileOptions = [
     title: 'Doctor',
 
     icon: Stethoscope,
+    section: 'ACCOUNT & PRIVACY',
+  },
+  {
+    title: 'Labs and Vitals',
+    icon: HeartPulse,
     section: 'ACCOUNT & PRIVACY',
   },
   {
@@ -209,6 +215,7 @@ const Profile = ({ navigation }) => {
   const routeMap = {
     Caregiver: 'EditCaregiver',
     Doctor: 'EditDoctor',
+    'Labs and Vitals': 'LabsVitals',
     'Health Records': 'HealthRecords',
     'Family Members': 'FamilyMembers',
     'Connected Health Sources': 'ConnectedHealth',
@@ -388,6 +395,13 @@ const Profile = ({ navigation }) => {
         endDate: cuoreCareSub.expiryDate,
       }
     : basePayment;
+  /* Free or Premium. The server decides (backend utils/subscriptionDisplay.js subscriptionTier);
+   * the fallback is for a backend that does not send it yet. */
+  const isPremiumPlan = payment?.tier
+    ? payment.tier === 'premium'
+    : String(payment?.status || '').toLowerCase() === 'active' &&
+      payment?.productId !== 'Free Access';
+  const canUpgrade = !isCaregiver && (payment?.canUpgrade ?? !isPremiumPlan);
   const toLabel = value =>
     value
       ? String(value)
@@ -422,8 +436,9 @@ const Profile = ({ navigation }) => {
       border: '#E2E8F0',
     };
 
-  const hasPaymentDetails = Boolean(
-    payment?.productId || payment?.status || payment?.startDate,
+  // A plan to describe, live or past. `status` alone is not one: it is "none" for a free user.
+  const hasPlanRecord = Boolean(
+    payment?.productId || payment?.startDate || payment?.endDate,
   );
   console.log('userProfile', userProfile);
   console.log('userID', userID);
@@ -627,11 +642,9 @@ const Profile = ({ navigation }) => {
               <View style={styles.subscriptionHero}>
                 <Text style={styles.subscriptionHeroLabel}>Your plan</Text>
                 <Text style={styles.subscriptionPlanName} numberOfLines={2}>
-                  {hasPaymentDetails
-                    ? toLabel(payment?.productId)
-                    : 'No subscription on file'}
+                  {isPremiumPlan ? 'Premium' : 'Free'}
                 </Text>
-                {hasPaymentDetails ? (
+                {hasPlanRecord ? (
                   <View
                     style={[
                       styles.subscriptionStatusPill,
@@ -658,17 +671,25 @@ const Profile = ({ navigation }) => {
                   </View>
                 ) : (
                   <Text style={styles.subscriptionHeroHint}>
-                    When you subscribe, your billing period will show here.
+                    {isPremiumPlan
+                      ? 'Your plan is active.'
+                      : 'Upgrade to Premium to unlock everything in Cuore.'}
                   </Text>
                 )}
               </View>
 
-              {hasPaymentDetails ? (
+              {hasPlanRecord ? (
                 <View style={styles.subscriptionDetailsCard}>
                   <Text style={styles.subscriptionDetailsHeading}>
                     Billing details
                   </Text>
                   <View style={styles.subscriptionDivider} />
+                  <View style={styles.subscriptionDetailRow}>
+                    <Text style={styles.subscriptionDetailLabel}>Plan</Text>
+                    <Text style={styles.subscriptionDetailValue}>
+                      {toLabel(payment?.productId)}
+                    </Text>
+                  </View>
                   <View style={styles.subscriptionDetailRow}>
                     <Text style={styles.subscriptionDetailLabel}>Started</Text>
                     <Text style={styles.subscriptionDetailValue}>
@@ -682,6 +703,22 @@ const Profile = ({ navigation }) => {
                     </Text>
                   </View>
                 </View>
+              ) : null}
+
+              {canUpgrade ? (
+                <TouchableOpacity
+                  style={styles.upgradeButton}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    // The sheet has to be gone before the checkout screen opens under it.
+                    setShowSubscriptionModal(false);
+                    navigateToCheckoutFromTabs(navigation);
+                  }}
+                >
+                  <Crown size={hp(2.2)} color="#FFFFFF" />
+                  <Text style={styles.upgradeButtonText}>Upgrade to Premium</Text>
+                </TouchableOpacity>
               ) : null}
             </ScrollView>
           </SafeAreaView>
@@ -1020,6 +1057,22 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 12,
     elevation: 2,
+  },
+  upgradeButton: {
+    marginHorizontal: wp(4),
+    marginTop: hp(2),
+    minHeight: 50,
+    borderRadius: 14,
+    backgroundColor: '#1E64AC',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  upgradeButtonText: {
+    fontFamily: 'Poppins-SemiBold',
+    fontSize: 15,
+    color: '#FFFFFF',
   },
   subscriptionDetailsHeading: {
     fontFamily: 'Poppins-SemiBold',

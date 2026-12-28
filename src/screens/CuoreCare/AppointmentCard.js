@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { CalendarDays, ChevronRight, User } from 'lucide-react-native';
 import { CC, modeMeta, modeIcon } from './ccTheme';
 import { fmtDateTime, fmtRange } from './ccFormat';
+import { visitPlace } from './clinics';
 import { Card, StatusPill, DoctorAvatar } from './components';
 
 const F = CC.fonts;
@@ -31,6 +32,7 @@ export default function AppointmentCard({ appointment, onPress }) {
   const forPatient = appointment?.forPatient;
   const ModeIcon = modeIcon(appointment?.mode);
   const meta = modeMeta(appointment?.mode);
+  const place = visitPlace(appointment);
 
   return (
     <Card style={styles.card} onPress={onPress}>
@@ -75,6 +77,11 @@ export default function AppointmentCard({ appointment, onPress }) {
           <Text style={styles.range}>
             {fmtRange(appointment?.scheduledStart, appointment?.scheduledEnd)}
           </Text>
+          {!!place && (
+            <Text style={styles.range} numberOfLines={1}>
+              {place.name}
+            </Text>
+          )}
         </View>
         <StatusPill status={appointment?.status} />
       </View>

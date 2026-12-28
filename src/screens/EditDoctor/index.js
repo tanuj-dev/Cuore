@@ -12,10 +12,12 @@ import { hp, wp } from '../../utilities';
 import HeroHeader from '../../components/ui/HeroHeader';
 import { useLightStatusBar } from '../../hooks/useLightStatusBar';
 import { useDispatch, useSelector } from 'react-redux';
-import { updateProfile } from '../../redux/slices';
+import { getProfile, updateProfile } from '../../redux/slices';
 import ToastMessage from '../../components/Toast';
 
-const EditDoctor = ({ navigation }) => {
+const drLabel = name => `Dr. ${String(name || '').replace(/^dr\.?\s*/i, '')}`;
+
+const EditDoctor = ({ navigation, route }) => {
   useLightStatusBar();
   const [doctorName, setDoctorName] = useState('');
   const [doctorMobile, setDoctorMobile] = useState('+91');
@@ -28,6 +30,10 @@ const EditDoctor = ({ navigation }) => {
   const dispatch = useDispatch();
   const userID = useSelector(state => state.auth.userId);
   const userProfile = useSelector(state => state.profile.data?.data?.doctor);
+  // Every doctor this patient is linked to; the one on the profile comes first.
+  const doctors = useSelector(state => state.profile.data?.data?.doctors) || [];
+  // A doctor's QR opened this screen: put their code in, ready to save.
+  const linkedCode = route?.params?.doctorCode;
   const role = useSelector(state => state.auth.role);
 
   useEffect(() => {
@@ -41,6 +47,14 @@ const EditDoctor = ({ navigation }) => {
       setDoctorCode(userProfile.doctorCode || '');
     }
   }, [userProfile]);
+
+  useEffect(() => {
+    if (!linkedCode || role === 'caregiver') return;
+    setDoctorName('');
+    setDoctorMobile('');
+    setDoctorCode(linkedCode);
+    setIsEditing(true);
+  }, [linkedCode, role, userProfile]);
 
   // ✅ Handle input validations
   const handleNameChange = text => {
@@ -81,20 +95,9 @@ const EditDoctor = ({ navigation }) => {
       return;
     }
 
-    if (!doctorName.trim()) {
-      setToastMessage('Please enter the doctor name.');
-      setToastType('error');
-      return;
-    }
-
-    if (!doctorMobile || doctorMobile.length !== 10) {
-      setToastMessage('Please enter a valid 10-digit mobile number.');
-      setToastType('error');
-      return;
-    }
-
-    if (!doctorCode.trim() || doctorCode.length !== 10) {
-      setToastMessage('Please enter a valid 10-character doctor code.');
+    // The code alone identifies the doctor; the server fills in their name and number.
+    if (!doctorCode.trim()) {
+      setToastMessage('Please enter the doctor code.');
       setToastType('error');
       return;
     }
@@ -105,7 +108,7 @@ const EditDoctor = ({ navigation }) => {
       caregiver_mobile: '',
       doctor_code: doctorCode.trim(),
       doctor_name: doctorName.trim(),
-      doctor_phone: doctorMobile.trim(),
+      doctor_phone: (doctorMobile || '').trim(),
       consent_flags: {
         tos: true,
         share_with_doctor: true,
@@ -121,6 +124,8 @@ const EditDoctor = ({ navigation }) => {
         setToastMessage('Profile updated successfully!');
         setToastType('success');
         setIsEditing(false);
+        navigation.setParams({ doctorCode: undefined });
+        dispatch(getProfile(userID));
       } else {
         const errorMessage =
           resultAction.payload?.message || 'Failed to update profile';
@@ -194,6 +199,26 @@ const EditDoctor = ({ navigation }) => {
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
       >
+        {doctors.length > 1 && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Your doctors</Text>
+            <Text style={styles.cardSub}>Each of them can see your health records</Text>
+            {doctors.map(d => (
+              <View key={String(d.id)} style={styles.doctorRow}>
+                <View style={styles.tile}>
+                  <Stethoscope size={20} color="#1E64AC" />
+                </View>
+                <View style={styles.cardHeadText}>
+                  <Text style={styles.doctorName}>{drLabel(d.name)}</Text>
+                  <Text style={styles.cardSub}>
+                    {[d.specialization, d.doctorCode].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+
         <View style={styles.card}>
           <View style={styles.cardHead}>
             <View style={styles.tile}>
@@ -202,7 +227,7 @@ const EditDoctor = ({ navigation }) => {
             <View style={styles.cardHeadText}>
               <Text style={styles.cardTitle}>Doctor details</Text>
               <Text style={styles.cardSub}>
-                {isEditing ? 'Update and save the details' : 'Tap the pencil to edit'}
+                {isEditing ? 'Enter the doctor code. We fill in the rest.' : 'Tap the pencil to add a doctor by code'}
               </Text>
             </View>
           </View>
@@ -273,6 +298,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardHeadText: { flex: 1, marginLeft: wp(3.5) },
+  doctorRow: { flexDirection: 'row', alignItems: 'center', marginTop: hp(1.8) },
+  doctorName: { fontFamily: 'Poppins-Medium', fontSize: 15, color: '#0F172A' },
   cardTitle: { fontFamily: 'Poppins-SemiBold', fontSize: 16, color: '#0F172A' },
   cardSub: { fontFamily: 'Poppins-Regular', fontSize: 13, color: '#64748B' },
   inputGroup: { marginBottom: hp(2) },

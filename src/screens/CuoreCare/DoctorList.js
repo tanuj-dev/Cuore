@@ -19,6 +19,8 @@ import { useCCBack } from './ccBack';
 
 const F = CC.fonts;
 
+const hasNoSchedule = doc => Array.isArray(doc.channels) && doc.channels.length === 0;
+
 export default function DoctorList({ navigation, route }) {
   const dispatch = useDispatch();
   // Back that works even when this screen was deep-linked in as the stack's only route.
@@ -130,8 +132,9 @@ export default function DoctorList({ navigation, route }) {
             <Card
               key={doc._id}
               style={styles.docCard}
-              onPress={() =>
-                navigation.navigate('CuoreCareBook', { doctor: doc })
+              // Your own doctor is listed even with nothing published; there is no slot to open.
+              onPress={
+                hasNoSchedule(doc) ? undefined : () => navigation.navigate('CuoreCareBook', { doctor: doc })
               }
             >
               <DoctorAvatar uri={doc.photoUrl} name={doc.displayName} size={52} />
@@ -150,6 +153,9 @@ export default function DoctorList({ navigation, route }) {
                     <Text style={styles.cityText}>{doc.address.city}</Text>
                   </View>
                 )}
+                {hasNoSchedule(doc) && (
+                  <Text style={styles.cityText}>Your doctor. No online booking yet.</Text>
+                )}
                 <View style={styles.channelRow}>
                   {(doc.channels || []).includes('walkin') && (
                     <View style={styles.channelChip}>
@@ -165,7 +171,7 @@ export default function DoctorList({ navigation, route }) {
                   )}
                 </View>
               </View>
-              <ChevronRight size={20} color={CC.muted} />
+              {!hasNoSchedule(doc) && <ChevronRight size={20} color={CC.muted} />}
             </Card>
           ))
         )}
